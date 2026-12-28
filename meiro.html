@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<title>おえかきめいろ</title>
+<meta name="claude:search" content="指で描いた線がそのまま道になる子ども向け迷路ゲーム。絵文字と旗を置いて、黄色い線で道をたどって遊びます。パステル調のお絵かき迷路です。">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@700;900&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;overflow:hidden}
+body{display:flex;flex-direction:column;background:#ffeef5;color:#6b4a63;font-family:'Zen Maru Gothic',sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+*{box-sizing:inherit}
+.bar{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;padding:6px}
+button{font:900 16px 'Zen Maru Gothic',sans-serif;color:#6b4a63;border:0;border-radius:99px;padding:10px 18px;background:#fff;box-shadow:0 3px 0 #e9bfd3}
+#ok{background:#ffe58a;box-shadow:0 3px 0 #e8c24f}
+.c{width:34px;height:34px;padding:0;border:3px solid #fff}
+.c.on{outline:3px solid #6b4a63}
+#cv{flex:1;min-height:0;width:calc(100% - 12px);margin:0 6px;background:#fffdf7;border-radius:20px}
+#tray span{font-size:36px;line-height:1;background:#d9f3ff;border-radius:16px;padding:8px;cursor:grab}
+#tray .f{background:#e3f8d8;margin-left:6px}
+#ghost,#big,#msg,#win{position:fixed;pointer-events:none;display:none}
+#ghost{font-size:54px;transform:translate(-50%,-70%)}
+#big{inset:0;align-items:center;justify-content:center;font-size:75vmin;background:#fff8}
+#msg{left:50%;top:40%;transform:translate(-50%,-50%);background:#6b4a63;color:#fff;padding:16px 22px;border-radius:20px;white-space:nowrap;font-size:19px}
+#win{inset:0;pointer-events:auto;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#fff0f7e8;overflow:hidden}
+#win h1{font-size:min(11vw,64px);margin:8px;color:#ff5c9a}
+#win p{font-size:22px;margin:4px 0 24px}
+#win div{display:flex;gap:10px}
+#win i{position:absolute;top:-50px;font-style:normal;font-size:30px;animation:fall 3s linear infinite}
+@keyframes fall{to{transform:translateY(110vh) rotate(360deg)}}
+</style></head><body>
+<div class="bar" id="colors"></div>
+<div class="bar"><button id="ok">かんせい</button><button id="reset">さいしょから</button></div>
+<canvas id="cv"></canvas>
+<div class="bar" id="tray"></div>
+<div id="ghost"></div><div id="big"></div><div id="msg"></div>
+<div id="win"><h1>ゴール！<br>おめでとう！</h1><p>GOAL! Congratulations!</p><div><button id="again">もういちど</button><button id="new">さいしょから</button></div></div>
+<script>
+const $=id=>document.getElementById(id),cv=$('cv'),g=cv.getContext('2d');
+const COLORS=['#ff6b6b','#5cc47c','#5aa9f5','#ff85c0','#ffa23e'];
+let color=COLORS[3],strokes=[],items=[],flag=null,mode='draw',trail=[],drawing=null,tracing=false,drag=null,W,H,IN,audio;
+const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function size(){const r=cv.getBoundingClientRect(),k=devicePixelRatio||1;W=r.width;H=r.height;IN=Math.max(32,Math.min(48,W*.1));cv.width=W*k;cv.height=H*k;g.setTransform(k,0,0,k,0,0)}
+function near(p){let best={d:1e9};for(const s of strokes)for(let i=0;i<s.length;i++){const a=s[i],b=s[i+1]||a,x=b.x-a.x,y=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*x+(p.y-a.y)*y)/(x*x+y*y||1))),q={x:a.x+x*t,y:a.y+y*t},n=d(p,q);if(n<best.d)best={d:n,p:q}}return best}
+function line(pts,w,c){if(!pts.length)return;g.strokeStyle=c;g.lineWidth=w;g.lineCap=g.lineJoin='round';g.beginPath();g.moveTo(pts[0].x,pts[0].y);(pts.length>1?pts:[pts[0],pts[0]]).forEach(p=>g.lineTo(p.x,p.y));g.stroke()}
+function text(t,x,y,s){g.font=`900 ${s}px 'Zen Maru Gothic',sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillStyle='#6b4a63';g.fillText(t,x,y)}
+function draw(){g.clearRect(0,0,W,H);
+strokes.forEach(s=>line(s,IN+12,color));strokes.forEach(s=>line(s,IN,'#fff'));
+if(!strokes.length)text('ゆびで　せんを　かいてね',W/2,H/2,20);
+line(trail,9,'#ffd400');
+items.forEach(i=>text(i.e,i.x,i.y,IN*.9));
+if(flag)text('🚩',flag.x,flag.y,IN);
+if(strokes.length){const p=strokes[0][0],x=Math.max(34,Math.min(W-34,p.x)),y=Math.max(14,p.y-IN*.8);g.fillStyle='#fff3a8';g.fillRect(x-32,y-12,64,24);text('START',x,y,17)}
+if(mode!='draw'&&trail.length){const p=trail[trail.length-1];g.fillStyle='#ffd400';g.strokeStyle='#b98900';g.lineWidth=2;g.beginPath();g.arc(p.x,p.y,13,0,7);g.fill();g.stroke()}
+requestAnimationFrame(draw)}
+function toast(t){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(m.t);m.t=setTimeout(()=>m.style.display='none',3000)}
+function tone(f,when=0){try{audio=audio||new AudioContext();audio.resume();const o=audio.createOscillator(),v=audio.createGain(),t=audio.currentTime+when;o.frequency.value=f;v.gain.setValueAtTime(.15,t);v.gain.exponentialRampToValueAtTime(.001,t+.3);o.connect(v).connect(audio.destination);o.start(t);o.stop(t+.3)}catch(e){}}
+function startPlay(){mode='play';trail=[{...strokes[0][0]}];items.forEach(i=>i.in=false);$('win').style.display='none'}
+function visit(p){for(const i of items){const hit=d(p,i)<IN*.6;if(hit&&!i.in){const b=$('big');b.textContent=i.e;b.style.display='flex';tone(660);clearTimeout(b.t);b.t=setTimeout(()=>b.style.display='none',1000)}i.in=hit}
+if(flag&&d(p,flag)<IN*.6){tracing=false;mode='win';win()}}
+function move(f){for(let n=0;n<200&&tracing;n++){const e=trail[trail.length-1],far=d(e,f);if(far<4)return;const a=Math.atan2(f.y-e.y,f.x-e.x),step=Math.min(4,far);let next;
+for(const off of[0,.5,-.5,1,-1,1.35,-1.35]){const q={x:e.x+Math.cos(a+off)*step,y:e.y+Math.sin(a+off)*step};if(near(q).d<=IN/2-4&&d(q,f)<far-.3){next=q;break}}
+if(!next)return;trail.push(next);visit(next)}}
+function resume(p){let k=trail.length-1;if(d(p,trail[k])>=36){let best=30;k=-1;trail.forEach((q,i)=>{const n=d(p,q);if(n<best){best=n;k=i}});if(k<0)return false}
+trail.length=k+1;items.forEach(i=>i.in=d(trail[k],i)<IN*.6);return tracing=true}
+function win(){const w=$('win');w.querySelectorAll('i').forEach(e=>e.remove());for(let n=0;n<40;n++){const i=document.createElement('i');i.textContent=['🎉','🌸','⭐','🎈','💖','🎊'][n%6];i.style.left=Math.random()*95+'%';i.style.animationDelay=-Math.random()*3+'s';w.prepend(i)}w.style.display='flex';[523,659,784,1047,784,1047].forEach((f,n)=>tone(f,n*.15));
+try{const u=new SpeechSynthesisUtterance('ゴール！おめでとう！');u.lang='ja-JP';speechSynthesis.speak(u)}catch(e){}}
+const pos=e=>{const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+function pick(e,icon,isFlag,old){drag={e:icon,isFlag,old,hist:[]};const h=$('ghost');h.textContent=icon;h.style.display='block';follow(e)}
+function follow(e){$('ghost').style.left=e.clientX+'px';$('ghost').style.top=e.clientY+'px';drag.hist.push({x:e.clientX,y:e.clientY,t:e.timeStamp});drag.hist=drag.hist.filter(h=>e.timeStamp-h.t<100)}
+cv.addEventListener('pointerdown',e=>{if(!e.isPrimary||mode=='win')return;const p=pos(e);
+if(mode=='play'&&resume(p))return;
+if(flag&&d(p,flag)<30){pick(e,'🚩',true,true);flag=null;return}
+const i=items.findIndex(i=>d(p,i)<30);if(i>=0){pick(e,items[i].e,false,true);items.splice(i,1);return}
+if(mode=='draw'){drawing=[p];strokes.push(drawing)}});
+addEventListener('pointermove',e=>{if(!e.isPrimary)return;const p=pos(e);if(drag)follow(e);else if(tracing)move(p);else if(drawing){p.x=Math.max(IN/2,Math.min(W-IN/2,p.x));p.y=Math.max(IN/2,Math.min(H-IN/2,p.y));if(d(p,drawing[drawing.length-1])>6)drawing.push(p)}});
+function up(e){if(!e.isPrimary)return;tracing=false;drawing=null;if(!drag)return;follow(e);$('ghost').style.display='none';
+const p=pos(e),a=drag.hist[0],speed=Math.hypot(e.clientX-a.x,e.clientY-a.y)/Math.max(16,e.timeStamp-a.t),inside=p.x>0&&p.y>0&&p.x<W&&p.y<H;
+if(inside&&!(drag.old&&speed>1.2)){const q=strokes.length?near(p).p:p;if(drag.isFlag)flag=q;else items.push({e:drag.e,x:q.x,y:q.y})}drag=null}
+addEventListener('pointerup',up);addEventListener('pointercancel',up);
+['🐍','🐻','👻','🐸','🦁','🚩'].forEach(t=>{const s=document.createElement('span');s.textContent=t;if(t=='🚩')s.className='f';s.onpointerdown=e=>{if(!e.isPrimary||mode=='win')return;e.preventDefault();s.releasePointerCapture(e.pointerId);if(t=='🚩')flag=null;pick(e,t,t=='🚩')};$('tray').append(s)});
+COLORS.forEach((c,n)=>{const b=document.createElement('button');b.className='c'+(c==color?' on':'');b.style.background=c;b.ariaLabel=['あか','みどり','あお','ピンク','オレンジ'][n];b.onclick=()=>{color=c;document.querySelectorAll('.c').forEach(x=>x.classList.toggle('on',x==b))};$('colors').append(b)});
+$('ok').onclick=()=>{if(!strokes.length)return toast('せんを　かいてね');if(!flag)return toast('ゴールに旗をおいてね');flag=near(flag).p;startPlay();toast('きいろの点を　なぞってね')};
+function reset(){strokes=[];items=[];trail=[];flag=null;mode='draw';tracing=false;drawing=null;$('win').style.display='none'}
+$('reset').onclick=$('new').onclick=reset;$('again').onclick=startPlay;
+size();requestAnimationFrame(draw);
+addEventListener('resize',()=>{const w=W,h=H;size();const seen=new Set([...strokes.flat(),...items,...trail,flag]);seen.forEach(p=>{if(p){p.x*=W/w;p.y*=H/h}})});
+</script></body></html>
