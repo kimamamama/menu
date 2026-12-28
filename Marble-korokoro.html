@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ころころビー玉のみちづくり</title>
+<meta name="claude:search" content="子ども向けのビー玉の道づくりパズル。木のパーツを回して並べ、スタートからゴールまでつなぎ、指でたどってビー玉を転がします。マーブルランのように色違いの玉も流せます。">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef5ea;--ink:#5a4330;--btn:#fffaf0;--on:#ffd9a0;--go:#f7a8a0}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#2b2a26;--ink:#f3e6d3;--btn:#45403a;--on:#8a6438;--go:#a9554f}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#2b2a26;--ink:#f3e6d3;--btn:#45403a;--on:#8a6438;--go:#a9554f}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Zen Maru Gothic",sans-serif;font-weight:700;text-align:center;user-select:none;-webkit-user-select:none}
+html,body{height:100%;overflow:hidden}
+main{box-sizing:border-box;height:100%;max-width:520px;margin:auto;padding:4px 8px;display:flex;flex-direction:column}
+#wrap{flex:1;min-height:0;position:relative}
+h1{font-size:1rem;margin:2px}
+.row{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:3px 0}
+button{font:inherit;color:var(--ink);background:var(--btn);border:2px solid #c9a57a;border-radius:14px;padding:5px 10px;touch-action:manipulation}
+button.on{background:var(--on)}
+#done{background:var(--go);padding:5px 18px}
+#tray button{padding:4px;width:58px;font-size:.75rem}
+#tray canvas{width:40px;height:40px;display:block;margin:auto}
+#board{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;touch-action:none;border-radius:12px}
+#msg{height:2.6em;margin:2px;font-size:.8rem;display:flex;align-items:center;justify-content:center}
+#party{position:fixed;inset:0;pointer-events:none;display:flex;align-items:center;justify-content:center}
+#party div{background:#fffaf0;color:#d4645c;border:4px solid #f7c873;border-radius:28px;padding:14px 34px;font-size:2rem;font-weight:900;animation:pop 2.6s forwards}
+@keyframes pop{0%{transform:scale(.3);opacity:0}15%{transform:scale(1.08);opacity:1}25%,85%{transform:scale(1);opacity:1}100%{opacity:0}}
+</style></head><body><main>
+<h1>ころころビー玉のみちづくり</h1>
+<div class="row" id="sizes"></div>
+<div id="wrap"><canvas id="board"></canvas></div>
+<div id="msg" aria-live="polite"></div>
+<div class="row" id="tray"></div>
+<div class="row"><button id="done">かんせい！</button><button id="clear">ぜんぶけす</button><button id="next">あたらしいもんだい</button></div>
+</main><div id="party"></div>
+<script>
+const $=id=>document.getElementById(id),cv=$('board'),g=cv.getContext('2d'),W=900;
+cv.width=cv.height=W;
+const DIR=[[0,-1,1,4],[1,0,2,8],[0,1,4,1],[-1,0,8,2]];
+const PARTS=[['まっすぐ',5],['Tじ',14],['かど',3],['じゅうじ',15],['けす',0]];
+const COLORS=['#ef6f6c','#5aa9e6','#7cc47f','#f6c445','#b48ce0','#f59ac0','#4cc9c0'];
+let N=5,cells=[],start,goal,sel=0,play=false,path=[],u=0,balls=[],count=0,drag=null,won=false,AC;
+const rot=m=>((m<<1)|(m>>3))&15;
+const xy=i=>[(i%N+.5)*W/N,(Math.floor(i/N)+.5)*W/N];
+const mask=i=>i===start||i===goal?15:cells[i];
+function link(a,b){return DIR.some(([dx,dy,o,back])=>{const x=a%N+dx,y=Math.floor(a/N)+dy;return x>=0&&y>=0&&x<N&&y<N&&y*N+x===b&&mask(a)&o&&mask(b)&back})}
+function route(){const prev={[start]:-1},q=[start];for(const a of q)for(const b of [a-N,a+1,a+N,a-1])if(!(b in prev)&&link(a,b)){prev[b]=a;q.push(b)}
+ if(!(goal in prev))return null;const r=[];for(let c=goal;c>=0;c=prev[c])r.unshift(c);return r}
+
+function tile(c,x,y,s,m){
+ const p=s*.03,wood=c.createLinearGradient(x,y,x+s,y+s);wood.addColorStop(0,'#f0d3a4');wood.addColorStop(1,'#d9ae74');
+ c.save();c.beginPath();c.roundRect(x+p,y+p,s-2*p,s-2*p,s*.12);c.fillStyle=wood;c.fill();c.clip();
+ c.strokeStyle='rgba(140,90,45,.22)';c.lineWidth=s*.015;
+ for(let k=1;k<6;k++){c.beginPath();c.moveTo(x,y+s*k/6);c.bezierCurveTo(x+s*.3,y+s*(k/6-.07),x+s*.7,y+s*(k/6+.07),x+s,y+s*k/6);c.stroke()}
+ const h=s/2,cx=x+h,cy=y+h,e=DIR.map(d=>[cx+d[0]*h,cy+d[1]*h]),on=DIR.map((d,i)=>m&d[2]?i:-1).filter(i=>i>=0);
+ for(const [col,w] of [['#8a5a32',.3],['#b98552',.2]]){c.strokeStyle=col;c.lineWidth=s*w;c.lineCap='round';c.beginPath();
+  if(on.length===2){c.moveTo(...e[on[0]]);c.quadraticCurveTo(cx,cy,...e[on[1]])}else for(const i of on){c.moveTo(cx,cy);c.lineTo(...e[i])}c.stroke()}
+ c.restore()}
+function marble(x,y,r,col){const s=g.createRadialGradient(x-r*.35,y-r*.4,r*.1,x,y,r);s.addColorStop(0,'#fff');s.addColorStop(.35,col);s.addColorStop(1,col);
+ g.beginPath();g.arc(x,y,r,0,7);g.fillStyle=s;g.fill();g.strokeStyle='rgba(60,30,10,.35)';g.lineWidth=2;g.stroke()}
+function pos(p,t){const i=Math.max(0,Math.min(p.length-1,Math.floor(t+.5))),f=Math.max(0,Math.min(1,t+.5-i)),C=xy(p[i]);
+ const mid=j=>p[j]===undefined?C:xy(p[j]).map((v,k)=>(v+C[k])/2),a=mid(i-1),b=mid(i+1);
+ return C.map((v,k)=>(1-f)**2*a[k]+2*f*(1-f)*v+f*f*b[k])}
+
+let last=0;
+function draw(now){
+ requestAnimationFrame(draw);
+ const dt=Math.min(.05,(now-last)/1000);last=now;const s=W/N;
+ g.fillStyle='#e4c69a';g.fillRect(0,0,W,W);
+ g.fillStyle='rgba(150,100,50,.25)';for(let k=0;k<700;k++)g.fillRect((k*373)%W,(k*619+k*k*7)%W,4,3);
+ g.strokeStyle='rgba(120,80,45,.3)';g.lineWidth=2;
+ for(let k=0;k<=N;k++){g.beginPath();g.moveTo(k*s,0);g.lineTo(k*s,W);g.moveTo(0,k*s);g.lineTo(W,k*s);g.stroke()}
+ cells.forEach((m,i)=>{if(m&&i!==start&&i!==goal)tile(g,i%N*s,Math.floor(i/N)*s,s,m)});
+ for(const [i,col,t] of [[start,'#9fd8a4','スタート'],[goal,'#f9b4ae','ゴール']]){const [x,y]=xy(i);
+  g.beginPath();g.arc(x,y,s*.45,0,7);g.fillStyle=col;g.fill();g.fillStyle='#5a3a22';g.font=`900 ${s*(i===start?.2:.25)}px "Zen Maru Gothic",sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillText(t,x,y)}
+ balls=balls.filter(b=>{b.t+=dt*b.v;const end=b.p.length-1;if(b.t>=end){if(!b.in){b.in=1;tone(880+Math.random()*400)}b.wait=(b.wait||0)+dt}
+  marble(...pos(b.p,Math.min(b.t,end)),s*.14,b.col);return !(b.wait>1.2)});
+ if(play){const target=path.length-1;u+=Math.max(-dt*9,Math.min(dt*9,target-u));marble(...pos(path,u),s*.17,COLORS[0]);
+  if(!won&&path[target]===goal&&target-u<.05)win()}}
+
+function tone(f,d=0){if(!AC)return;const o=AC.createOscillator(),v=AC.createGain(),t=AC.currentTime+d;o.frequency.value=f;v.gain.setValueAtTime(.12,t);v.gain.exponentialRampToValueAtTime(.001,t+.3);o.connect(v).connect(AC.destination);o.start(t);o.stop(t+.3)}
+function say(t,lang){if(!window.speechSynthesis)return;const m=new SpeechSynthesisUtterance(t);m.lang=lang;m.rate=.9;m.pitch=1.2;speechSynthesis.speak(m)}
+function win(){won=true;$('msg').textContent='ゴール！ Goal! 🎉 スタートをタップしてね';
+ [523,659,784,1047].forEach((f,i)=>tone(f,i*.12));speechSynthesis?.cancel();say('ゴール！','ja-JP');say('Goal!','en-US');
+ const d=$('party');d.innerHTML='<div>🌸 ゴール！🌸<br><small>Goal!</small></div>';
+ for(let k=0;k<24;k++){const p=document.createElement('span');p.textContent=['🌼','⭐','🌸','🫧'][k%4];p.style.cssText=`position:absolute;left:${Math.random()*100}%;top:-30px`;d.append(p);
+  p.animate([{transform:'none'},{transform:`translateY(105vh) rotate(200deg)`}],{duration:2200+Math.random()*1500,fill:'forwards'})}
+ setTimeout(()=>d.innerHTML='',3800)}
+
+function edit(text){play=false;won=false;balls=[];path=[];u=0;drag=null;$('done').textContent='かんせい！';$('msg').textContent=text||'パーツをおいてね。もういちどタップでくるっと回るよ'}
+function newGame(){cells=Array(N*N).fill(0);do{start=Math.random()*N*N|0;goal=Math.random()*N*N|0}while(Math.abs(start%N-goal%N)+Math.abs((start/N|0)-(goal/N|0))<N-1);edit()}
+$('done').onclick=()=>{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume();
+ if(play)return edit();
+ if(!route()){edit('まだ道がつながっていないよ。もうすこし！');tone(220);return}
+ play=true;path=[start];u=0;$('done').textContent='なおす';$('msg').textContent='ビー玉を指でゴールまでつれていってね';say('ゆびで、なぞってね','ja-JP')};
+$('clear').onclick=()=>{cells.fill(0);edit()};
+$('next').onclick=newGame;
+
+function release(){const r=won&&path.length>1?path:route();
+ if(!r){$('msg').textContent='まだ道がつながっていないよ。もうすこし！';return}
+ AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume();
+ balls.push({p:[...r],t:0,v:3,col:COLORS[++count%COLORS.length]});if(balls.length>40)balls.shift();tone(660)}
+function point(e){const r=cv.getBoundingClientRect();return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]}
+const cellAt=([x,y])=>x<0||y<0||x>=1||y>=1?-1:(y*N|0)*N+(x*N|0);
+function trace(c){const end=path[path.length-1];if(c<0||c===end)return;
+ if(c===path[path.length-2])path.pop();else if(end!==goal&&link(end,c)){path.push(c);tone(500+path.length*12)}}
+cv.onpointerdown=e=>{e.preventDefault();const p=point(e),c=cellAt(p);if(c<0)return;
+ if(play){cv.setPointerCapture(e.pointerId);drag={p,o:p,c,far:0};return}
+ if(c===start)return release();if(c===goal)return;
+ const m=PARTS[sel][1];let r=cells[c];for(let k=0;k<4;k++,r=rot(r))if(r===m)break;
+ cells[c]=m&&r===m&&cells[c]?rot(cells[c]):m;tone(330)};
+cv.onpointermove=e=>{if(!drag||!play)return;const p=point(e),steps=1+Math.ceil(Math.hypot(p[0]-drag.p[0],p[1]-drag.p[1])*N*4);
+ for(let k=1;k<=steps;k++){const c=cellAt(drag.p.map((v,i)=>v+(p[i]-v)*k/steps));trace(c)}drag.p=p;drag.far=Math.max(drag.far,Math.hypot(p[0]-drag.o[0],p[1]-drag.o[1])*N)};
+cv.onpointerup=()=>{if(drag&&play&&drag.far<.6&&drag.c===start)release();drag=null};
+cv.onpointercancel=()=>drag=null;
+
+function choose(box,labels,current,fn){labels.forEach((l,i)=>{const b=document.createElement('button');b.append(...[].concat(l));b.className=i===current?'on':'';
+ b.onclick=()=>{[...box.children].forEach(x=>x.className='');b.className='on';fn(i)};box.append(b)})}
+choose($('sizes'),['5×5','7×7','9×9'],0,i=>{N=[5,7,9][i];newGame()});
+choose($('tray'),PARTS.map(([name,m])=>{if(!m)return ['🧽'];const c=document.createElement('canvas');c.width=c.height=120;tile(c.getContext('2d'),0,0,120,m);return [c]}),0,i=>sel=i);
+[...$('tray').children].forEach((b,i)=>b.setAttribute('aria-label',PARTS[i][0]));
+newGame();requestAnimationFrame(draw);
+</script></body></html>
